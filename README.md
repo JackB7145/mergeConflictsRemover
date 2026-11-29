@@ -1,30 +1,77 @@
-# Force Merge Conflict Override Script
+# Merge Conflicts Remover
 
-This script is used to forcefully override all merge conflicts between two development branches in a Git repository. It preserves only the changes made in the **feature branch** and removes any changes from the **dev branch**.
+Resolve git merge conflicts in one command by keeping **one side** of every conflict block: your branch (`ours`) or the branch you are merging in (`theirs`).
 
-> **Warning:** This operation is **destructive** to the **dev branch** as it removes its changes. Be sure to back up your work or create a new branch before proceeding.
+Works with **any branch names**. The labels git writes into the markers (`<<<<<<< HEAD`, `>>>>>>> feature/login`) are read from the file, so nothing is hardcoded.
 
----
+> **Warning:** the side you don't keep is thrown away for every conflict the tool resolves. Run with `--dry-run` first, and commit or stash anything you care about.
 
-## Purpose
+## Install
 
-This script automates the process of:
+```bash
+pip install git+https://github.com/JackB7145/mergeConflictsRemover.git
+```
 
-- Resolving merge conflicts by keeping **only** the changes made in the **feature branch**.
-- Discarding any changes from the **dev branch** during the merge.
+Or run it straight from a clone with `python merge_conflicts_remover.py`. Python 3.9+, no dependencies.
 
-It is intended to be used when you want to force a merge where the **feature branch** fully overrides the **dev branch**.
+## Usage
 
----
+Run it in the middle of a merge, from inside the repository:
 
-## Prerequisites
+```bash
+git merge feature-branch          # conflicts!
+mcr --dry-run                     # see what would change
+mcr --keep theirs --stage         # keep feature-branch's side and git add the fixed files
+git commit
+```
 
-Before running the script, ensure that:
+With no file arguments, `mcr` fixes every file git reports as conflicted. You can also pass files explicitly:
 
-- **Git** is installed on your machine.
-- The repository is a valid **Git repository**.
-- Your main development branches are named `feature-branch` (the feature branch) and `dev-branch` (the development branch).
-- You must add the **merge conflict file** provided into the `input.txt` file located in the `./bin/input.txt` directory **before** running the script.
-- **PyUnit** (Python's built-in `unittest` module) is used for testing purposes. Ensure you have Python installed, as it will be required to run tests.
+```bash
+mcr src/app.py config.json --keep ours
+mcr conflicted.txt -o resolved.txt   # write elsewhere instead of editing in place
+mcr --check                          # exit 1 if any conflict markers remain (handy in CI or a pre-commit hook)
+```
 
----
+| Option | Meaning |
+|---|---|
+| `--keep ours\|theirs` | Side to keep (default `ours`). During `git merge X`, `ours` is your current branch and `theirs` is `X`. |
+| `--ours NAME` | Only resolve blocks whose `<<<<<<<` label is `NAME` (for example `HEAD`). |
+| `--theirs NAME` | Only resolve blocks whose `>>>>>>>` label is `NAME` (for example `dev-branch`). |
+| `-o, --output FILE` | Write the result to `FILE` (or `-` for stdout) instead of editing in place. |
+| `-n, --dry-run` | Report what would change without writing anything. |
+| `--check` | Report files that still contain conflict markers; change nothing. |
+| `--stage` | `git add` each file once it has no conflicts left. |
+
+Blocks that don't match `--ours` / `--theirs` are left untouched and reported with their line numbers, and the exit code is `1` so scripts notice.
+
+Both conflict styles are supported: the default `merge` style and `diff3` / `zdiff3` (the `|||||||` base section is dropped). Line endings (LF or CRLF) are preserved.
+
+## Configuring branch names
+
+Settings are read in this order; the first one set wins:
+
+1. Command-line flags (`--keep`, `--ours`, `--theirs`)
+2. Environment variables: `MCR_KEEP`, `MCR_OURS`, `MCR_THEIRS`
+3. A config file in the current folder or any parent folder: `.mcr.toml`, or a `[tool.mcr]` table in `pyproject.toml` (Python 3.11+)
+
+```toml
+# .mcr.toml
+keep = "theirs"
+ours = "dev-branch"
+theirs = "feature-branch"
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Everything resolved (or `--check` found no markers) |
+| 1 | Some blocks were left untouched, or `--check` found markers |
+| 2 | Error: malformed markers, unreadable file, or not in a git repository |
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
